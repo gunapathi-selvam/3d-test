@@ -1,0 +1,9 @@
+# Normalize line endings: text files use LF in the repo.
+* text=auto eol=lf
+
+# Treat 3D model assets as binary (no diff/EOL conversion).
+*.glb binary
+*.gltf binary
+*.png binary
+*.jpg binary
+*.svg text
