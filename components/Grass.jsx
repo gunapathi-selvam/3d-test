@@ -3,26 +3,58 @@
 import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { isBlocked } from '@/lib/world';
 
 /**
  * Instanced waving grass (Bruno-Simon style).
- * One small blade geometry, drawn `count` times via InstancedMesh, with a
- * wind animation injected into MeshStandardMaterial's vertex shader so it
- * still receives scene lighting. The tips bend; the base stays planted.
+ * Each instance is a *tuft* of several tapered blades fanned out in different
+ * directions, drawn `count` times via InstancedMesh, with a wind animation
+ * injected into MeshStandardMaterial's vertex shader so it still receives scene
+ * lighting. The tips bend; the base stays planted.
  */
 export default function Grass({
-  count = 18000,
-  radius = 95,
-  innerHole = 7,
+  count = 3600,
+  radius = 150,
+  innerHole = 5,
   isNight = false,
 }) {
   const uniforms = useRef({ uTime: { value: 0 }, uNight: { value: isNight ? 1 : 0 } });
 
-  // Blade geometry: a thin plane, 4 height segments, base at y=0.
-  const geometry = useMemo(() => {
-    const g = new THREE.PlaneGeometry(0.12, 1, 1, 4);
+  // A single tapered blade: thin plane, base at y=0, pinched toward the tip.
+  const makeBlade = () => {
+    const g = new THREE.PlaneGeometry(0.2, 1, 1, 3);
     g.translate(0, 0.5, 0);
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i);
+      pos.setX(i, pos.getX(i) * (1 - y * 0.85)); // taper to a point
+      pos.setZ(i, pos.getZ(i) + y * y * 0.18);   // gentle forward curve
+    }
+    pos.needsUpdate = true;
+    g.computeVertexNormals();
     return g;
+  };
+
+  // Tuft geometry: several blades fanned around Y and tilted out a little.
+  const geometry = useMemo(() => {
+    const blades = [];
+    const N = 4;
+    for (let i = 0; i < N; i++) {
+      const b = makeBlade();
+      const yaw = (i / N) * Math.PI * 2 + Math.random() * 0.5;
+      const tilt = 0.12 + Math.random() * 0.22;
+      const h = 0.75 + Math.random() * 0.5;
+      const m = new THREE.Matrix4()
+        .makeRotationY(yaw)
+        .multiply(new THREE.Matrix4().makeRotationX(tilt))
+        .multiply(new THREE.Matrix4().makeScale(1, h, 1));
+      // splay each blade slightly off-centre
+      m.setPosition((Math.random() - 0.5) * 0.12, 0, (Math.random() - 0.5) * 0.12);
+      b.applyMatrix4(m);
+      blades.push(b);
+    }
+    return mergeGeometries(blades);
   }, []);
 
   // Per-instance transforms + a per-instance height/phase tint.
@@ -31,13 +63,20 @@ export default function Grass({
     const tints = new Float32Array(count);
     const dummy = new THREE.Object3D();
     for (let i = 0; i < count; i++) {
-      // random point in an annulus (skip the very centre where the car starts)
-      const a = Math.random() * Math.PI * 2;
-      const r = innerHole + Math.sqrt(Math.random()) * (radius - innerHole);
-      dummy.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+      // random point in an annulus, retried until it's clear of roads, ponds
+      // and the car's spawn so grass never grows on the tarmac or the water.
+      let x = 0, z = 0, tries = 0;
+      do {
+        const a = Math.random() * Math.PI * 2;
+        const r = innerHole + Math.sqrt(Math.random()) * (radius - innerHole);
+        x = Math.cos(a) * r;
+        z = Math.sin(a) * r;
+      } while (isBlocked(x, z, 1.5) && ++tries < 8);
+      dummy.position.set(x, 0, z);
       dummy.rotation.y = Math.random() * Math.PI;
-      const h = 0.7 + Math.random() * 1.1;
-      dummy.scale.set(0.8 + Math.random() * 0.6, h, 1);
+      // taller, fuller tufts than before
+      const h = 1.4 + Math.random() * 1.7;
+      dummy.scale.set(1.0 + Math.random() * 0.8, h, 1);
       dummy.updateMatrix();
       matrices.push(dummy.matrix.clone());
       tints[i] = Math.random();
@@ -109,7 +148,7 @@ export default function Grass({
   });
 
   return (
-    <instancedMesh ref={onMesh} args={[geometry, undefined, count]} frustumCulled={false} receiveShadow>
+    <instancedMesh ref={onMesh} args={[geometry, undefined, count]} frustumCulled={false}>
       <meshStandardMaterial
         side={THREE.DoubleSide}
         roughness={1}

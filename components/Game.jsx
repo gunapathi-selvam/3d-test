@@ -28,8 +28,8 @@ export default function Game() {
       <Canvas
         id="root-canvas"
         shadows
-        dpr={[1, 2]}
-        gl={{ antialias: true }}
+        dpr={[1, 1.5]}
+        gl={{ antialias: true, powerPreference: 'high-performance' }}
         camera={{ fov: 55, near: 0.1, far: 1000, position: [0, 12, 30] }}
       >
         <Suspense fallback={null}>
@@ -42,10 +42,6 @@ export default function Game() {
       <Toggles isNight={isNight} onToggleNight={toggleNight} />
       <Panel section={active} onClose={() => setActive(null)} />
       <TouchControls />
-
-      <div className={`credit${isNight ? ' night' : ''}`}>
-        Inspired by bruno-simon.com · Next.js + three.js (R3F) + cannon-es
-      </div>
     </>
   );
 }
